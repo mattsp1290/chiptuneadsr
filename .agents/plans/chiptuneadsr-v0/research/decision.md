@@ -1,0 +1,11 @@
+Evaluate independent gate correctness, predictable rhythmic and amplitude behavior, correspondence to actual Patch hardware, and deterministic host verification. Hard constraints are the specified panel, host-testable design and planning-only scope.
+
+| Proposal | Gate independence | Musical timing | Hardware | Host proof |
+| --- | --- | --- | --- | --- |
+| Opus | Independent stages | Beat-preserving depth | DAC plus min/max history | Explicit endpoint and timer tests |
+| Sol | Independent stages | 33 minus depth lengthens short segments | Dedicated DAC | Isolated timing tests |
+| Gemini | Independent stages | Interpolated tempo preserves durations | Adds a gate output and encoder mode | Host display mapping |
+
+Use Opus's beat-preserving stage model and min/max history as the base. Adopt Gemini's 1 kHz adapter and testable display geometry, and Sol's three-interval reacquisition. Keep last tempo on disconnect. Use a single note-on snapshot so one knob move never changes an already-playing note. A positive minimum duration avoids immediate-stage special cases. The range, rounding, capture policy and timing estimator are inferred musical defaults. Sol's linear ticks-per-step mapping would stretch a one-tick attack to as much as 31 ticks. Gemini's extra controls are outside the requested panel behavior. Opus's pulse-clamped interpolation can briefly stall on late clocks; a tempo follower preserves motion while tracking the musical rate. Original proposals below are evidence; numbered documents govern implementation.
+
+After the requirements addendum arrived, the original selection was reopened. The second proposals supersede pass 1. Against the four criteria above, Sol's revised model best preserves independent gate operation and segment durations, fits the DC DAC and allows raw-byte, framebuffer and timing tests. Select it as the final base. Opus's grouped timing table can stretch a short attack to a full beat at two bits. Gemini adds unrequested VCA and gate-output behavior. Adopt their build, sanitizer and board measurement details. Keep the prior explicit bin table and threshold rounding. MIDI transport never resets active notes. Product choices are reversible and do not require an interview.
