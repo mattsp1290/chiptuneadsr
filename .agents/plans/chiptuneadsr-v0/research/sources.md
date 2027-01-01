@@ -6,4 +6,4 @@ The original Patch has separate gate and DAC channel pairs, one encoder and four
 
 MIDI Timing Clock is the System Real-Time byte F8 at 24 pulses per quarter note. A 120 BPM source produces 48 pulses per second. [MIDI Association message summary](https://midi.org/summary-of-midi-1-0-messages).
 
-The companion reference appeared during planning at /home/punk1290/git/daisy-patch-notes/daisy-patch-reference.md. Sections 1.3, 2.2–2.6 and 8 informed gate polarity, TRS Type A, font choice and the full-scale measurement on each jack. The [Rev 8 schematic](https://daisy.nyc3.cdn.digitaloceanspaces.com/products/patch/ES_Daisy_Patch_Rev8.pdf) and nominal voltage spec disagree on one label.
+The companion reference appeared during planning at daisy-patch-reference.md. Sections 1.3, 2.2–2.6 and 8 informed gate polarity, TRS Type A, font choice and the full-scale measurement on each jack. The [Rev 8 schematic](https://daisy.nyc3.cdn.digitaloceanspaces.com/products/patch/ES_Daisy_Patch_Rev8.pdf) and nominal voltage spec disagree on one label.
