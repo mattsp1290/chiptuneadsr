@@ -92,18 +92,15 @@ public:
   }
 };
 class Clock {
-  uint32_t origin = 0, pulse = 0, valid = 0, intervals[3]{};
+  uint32_t pulse = 0, valid = 0, intervals[3]{};
   unsigned count = 0, index = 0;
   bool seeded = false;
-  double base = 0, period = 2500000. / 120;
+  double period = 2500000. / 120;
 
 public:
   bool external = false;
   double tick_period() const { return period; }
   double bpm() const { return 2500000. / period; }
-  double phase(uint32_t now) const {
-    return base + uint32_t(now - origin) / period;
-  }
   void reset() {
     seeded = external = false;
     count = index = 0;
@@ -111,10 +108,6 @@ public:
   void advance(uint32_t now) {
     if (seeded && now - (external ? valid : pulse) >= 500000)
       reset();
-    if (now - origin >= 1000000000) {
-      base = phase(now);
-      origin = now;
-    }
   }
   void byte(uint8_t b, uint32_t now) {
     advance(now);
@@ -140,11 +133,7 @@ public:
       auto a = intervals[0], c = intervals[1], d = intervals[2];
       double median = std::max(std::min(a, c), std::min(std::max(a, c), d));
       double next = std::max(2500000. / 300, std::min(2500000. / 30, median));
-      if (next != period) {
-        base = phase(now);
-        origin = now;
-        period = next;
-      }
+      period = next;
       external = true;
     }
   }

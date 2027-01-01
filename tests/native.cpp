@@ -47,9 +47,8 @@ void clock_tests() {
       now = origin + uint32_t(std::ceil(i * 2500000. / bpm / 1280) * 1280);
       for (int b : {0x90, 0xfa, 0x40, 0xfc})
         clock.byte(b, now);
-      double before = clock.phase(now);
       clock.byte(0xf8, now);
-      assert(clock.phase(now) == before && clock.external == (i >= 3));
+      assert(clock.external == (i >= 3));
     }
     double rate = clock.bpm();
     assert(std::abs(2500000. / rate - 2500000. / bpm) <= 1280);
@@ -176,6 +175,36 @@ void scope_boundaries() {
       assert(bool(f.rows[y][x / 8] & (128 >> (x % 8))) == signal);
     }
 }
+void tempo_changes_during_attack() {
+  Engine engine;
+  Fake io;
+  io.p.gate[0] = true;
+  Queue<uint32_t, 16> pulses;
+  Timer timer;
+  timer.frequency = 1000000;
+  engine.update(io, 0);
+  auto pulse = [&](uint32_t stamp) {
+    assert(pulses.push(stamp));
+    engine.receive(pulses, pulses.end(), false, timer);
+    engine.update(io, stamp);
+  };
+  for (int i = 0; i < 4; ++i)
+    pulse(100000 + i * 41667);
+  assert(io.codes[0] == 1843);
+  // The old tempo contributes the first 225001 us, then two slow intervals
+  // precede the faster median. Continue through the attack/decay boundary.
+  engine.update(io, 240000);
+  assert(io.codes[0] ==
+         quantize((225001. * 48 / 1000000 + 14999. / 41667) / 24, 32).dac());
+  pulse(250001);
+  pulse(275001);
+  double ticks = 225001. * 48 / 1000000 + 50000. / 41667;
+  assert(io.codes[0] == quantize(ticks / 24, 32).dac());
+  engine.update(io, 475001);
+  assert(io.codes[0] == quantize((ticks + 8) / 24, 32).dac());
+  engine.update(io, 625001);
+  assert(io.codes[0] == quantize(1 - .6 * (ticks + 14 - 24) / 12, 32).dac());
+}
 void gate_sequences() {
   for (unsigned origin : {197000u, 1000001u, 4000000000u}) {
     Engine e;
@@ -282,6 +311,7 @@ int main(int argc, char **argv) {
   clock_boundaries();
   scope_boundaries();
   gate_sequences();
+  tempo_changes_during_attack();
   envelope_tests();
   clock_tests();
   control_tests();
