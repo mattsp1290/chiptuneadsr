@@ -6,7 +6,17 @@
 4. Run `make firmware` and `arm-none-eabi-size firmware/build/chiptuneadsr.elf`. Require a nonempty ELF and BIN and record size, pinned dependency, compiler version, commit and BIN checksum. Repeat from a clean build directory and compare BIN hashes. Review the map against the pinned linker script. Deliver those artifacts and physical test instructions to Matt. Host and cross-build results can establish handoff readiness independently of access to a module.
 5. Only Matt flashes hardware. For bench acceptance patch each CV output to a scope, hold the first gate and pulse the second, then reverse. At 120 BPM with a quarter-note attack and 2 bits, measure the four nominal levels (0, 1.67, 3.33, 5 V) and 0.5 s attack. Record measured zero and full scale separately on both jacks; compare intermediate levels to one-third and two-thirds of each measured span. Rev 8 labels CV OUT 1 differently despite matching component values. Check a held intermediate sustain, shortened gate, retrigger, depth sweep and clock disconnect during release. Compare both OLED traces to the jacks. Confirm response while redrawing and check fast MIDI interleaved with other traffic. Matt can restore his previous known-good image if bench acceptance fails.
 
-All paths and commands above for native tests and firmware are proposed. No image, test suite or firmware exists at planning time. Calibration, independent editor pages, audio processing and saved presets are outside v0.
+All paths and commands above for native tests and firmware are proposed. The future implementation supplies the image and test suite. Calibration, independent editor pages, audio processing and saved presets are outside v0.
+
+## Matt’s on-device release checklist
+
+Record the build commit, board revision if known, and the observed result for each item. All items are pending until Matt tests the image.
+
+- [ ] Measure the low and high voltages on each CV jack. At two bits verify the intermediate levels divide its measured span into thirds.
+- [ ] At 120 BPM verify a quarter-note attack takes 500 ms. On a scope, the two-bit transitions should occur near 83, 250 and 417 ms after gate rise.
+- [ ] Hold each gate in turn while pulsing the other. Check independent sustain, early release and retrigger during release.
+- [ ] Boot without MIDI, connect a known tempo, then disconnect mid-release. Verify continued motion, the displayed tempo and the INT/EXT transitions.
+- [ ] Sweep the encoder across 2–32 bits. Compare both displayed traces with their jacks while the display refreshes and MIDI traffic is active. Verify control processing meets its 1 ms deadline.
 
 ## Evidence for the future implementation PR
 
