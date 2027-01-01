@@ -49,12 +49,7 @@ void control(AudioHandle::InputBuffer, AudioHandle::OutputBuffer out,
     stamp = System::GetTick();
     lost = overflow.exchange(false);
   }
-  uint32_t pulse;
-  if (lost)
-    engine.clock.reset();
-  while (pulses.pop(end, pulse))
-    if (!lost)
-      engine.clock.byte(0xf8, timer.convert(pulse));
+  engine.receive(pulses, end, lost, timer);
   engine.update(io, timer.convert(stamp));
   for (int i = 0; i < 4; ++i)
     std::fill(out[i], out[i] + n, 0.f);
@@ -79,7 +74,10 @@ int main() {
   hw.StartAudio(control);
   uint32_t last = System::GetNow();
   for (;;) {
-    hw.midi.Listen();
+    if (!hw.midi.RxActive()) {
+      overflow.store(true);
+      hw.midi.Listen();
+    }
     while (hw.midi.HasEvents())
       hw.midi.PopEvent();
     Column c;

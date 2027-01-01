@@ -50,15 +50,31 @@ class Engine {
 public:
   Clock clock;
   Queue<Column, 16> columns;
+  void receive(Queue<uint32_t, 16> &pulses, unsigned end, bool lost,
+               Timer &timer) {
+    if (lost)
+      clock.reset();
+    uint32_t pulse;
+    while (pulses.pop(end, pulse)) {
+      if (lost)
+        continue;
+      auto now = timer.convert(pulse);
+      double old_period = clock.tick_period();
+      clock.byte(0xf8, now);
+      if (clock.tick_period() != old_period)
+        for (auto &v : voices)
+          v.close_span(now, old_period);
+    }
+  }
   template <class IO> void update(IO &io, uint32_t now) {
     clock.advance(now);
     Panel p = io.read();
     Settings settings = controls.sample(p.knobs, p.turn);
     for (int i = 0; i < 2; ++i) {
-      auto code =
-          voices[i]
-              .update(clock.phase(now), p.gate[i], settings, controls.depth)
-              .dac();
+      auto code = voices[i]
+                      .update(now, p.gate[i], settings, controls.depth,
+                              clock.tick_period())
+                      .dac();
       io.write(i, code);
       column.sample(i, code);
     }

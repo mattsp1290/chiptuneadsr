@@ -46,36 +46,43 @@ public:
 class Voice {
   enum Stage { idle, attack, decay, sustain, release } stage = idle;
   Settings note{};
-  double start = 0, edge = 0;
+  double start = 0;
+  uint32_t span_start = 0;
+  double previous_ticks = 0;
   bool high = false;
-  double amplitude(double now) {
-    double elapsed = now - edge;
-    if (stage == attack) {
-      if (elapsed < note.attack)
-        return start + (1 - start) * elapsed / note.attack;
-      elapsed -= note.attack;
-      edge += note.attack;
+  double elapsed(uint32_t now, double period) const {
+    return previous_ticks + uint32_t(now - span_start) / period;
+  }
+  double amplitude(double ticks) {
+    if (stage == attack || stage == decay) {
+      if (ticks < note.attack)
+        return start + (1 - start) * ticks / note.attack;
       stage = decay;
-    }
-    if (stage == decay) {
-      if (elapsed < note.decay)
-        return 1 + (note.sustain - 1) * elapsed / note.decay;
+      ticks -= note.attack;
+      if (ticks < note.decay)
+        return 1 + (note.sustain - 1) * ticks / note.decay;
       stage = sustain;
     }
     if (stage == sustain)
       return note.sustain;
-    if (stage == release && elapsed < note.release)
-      return start * (1 - elapsed / note.release);
+    if (stage == release && ticks < note.release)
+      return start * (1 - ticks / note.release);
     stage = idle;
     return 0;
   }
 
 public:
-  Level update(double now, bool gate, Settings panel, int depth) {
-    auto level = quantize(amplitude(now), depth);
+  void close_span(uint32_t now, double old_period) {
+    previous_ticks = elapsed(now, old_period);
+    span_start = now;
+  }
+  Level update(uint32_t now, bool gate, Settings panel, int depth,
+               double period) {
+    auto level = quantize(amplitude(elapsed(now, period)), depth);
     if (gate != high) {
       high = gate;
-      edge = now;
+      span_start = now;
+      previous_ticks = 0;
       start = level.normalized();
       if (gate)
         note = panel;
@@ -92,6 +99,7 @@ class Clock {
 
 public:
   bool external = false;
+  double tick_period() const { return period; }
   double bpm() const { return 2500000. / period; }
   double phase(uint32_t now) const {
     return base + uint32_t(now - origin) / period;
@@ -101,7 +109,7 @@ public:
     count = index = 0;
   }
   void advance(uint32_t now) {
-    if (seeded && now - valid >= 500000)
+    if (seeded && now - (external ? valid : pulse) >= 500000)
       reset();
     if (now - origin >= 1000000000) {
       base = phase(now);

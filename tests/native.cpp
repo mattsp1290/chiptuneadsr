@@ -13,7 +13,7 @@ void envelope_tests() {
     Voice v;
     uint32_t prev = 0;
     for (int half = 0; half <= 48; ++half) {
-      auto level = v.update(half * .5, true, s, depth);
+      auto level = v.update(half, true, s, depth, 2);
       assert(level.code >= prev);
       if (depth == 2)
         assert(level.dac() ==
@@ -25,17 +25,18 @@ void envelope_tests() {
   for (double sustain : {0., .5, 1.}) {
     Voice v;
     s.sustain = sustain;
-    v.update(0, true, s, 32);
-    assert(v.update(36, true, {1, 1, 1, 1}, 32).dac() ==
+    v.update(0, true, s, 32, 1);
+    assert(v.update(36, true, {1, 1, 1, 1}, 32, 1).dac() ==
            quantize(sustain, 32).dac());
   }
+  s.sustain = .5;
   Voice v;
-  v.update(0, true, s, 32);
-  assert(v.update(4, false, s, 2).dac() == 1365);
-  assert(v.update(10, true, s, 32).dac() == 683);
-  assert(v.update(34, true, s, 32).dac() == 4095);
-  assert(v.update(40, false, s, 32).dac() == 4095);
-  assert(v.update(100, false, s, 2).dac() == 0);
+  v.update(0, true, s, 32, 1);
+  assert(v.update(4, false, s, 2, 1).dac() == 1365);
+  assert(v.update(10, true, s, 32, 1).dac() == 683);
+  assert(v.update(34, true, s, 32, 1).dac() == 4095);
+  assert(v.update(40, false, s, 32, 1).dac() == 3071);
+  assert(v.update(100, false, s, 2, 1).dac() == 0);
 }
 void clock_tests() {
   for (double bpm : {30., 60., 120., 300.}) {
@@ -101,6 +102,128 @@ struct Fake {
   Panel read() const { return p; }
   void write(int i, int value) { codes[i] = value; }
 };
+void clock_boundaries() {
+  Clock c;
+  c.byte(0xf8, 0);
+  c.byte(0xf8, 490000);
+  c.advance(500000);
+  uint32_t now = 490000;
+  for (int i = 0; i < 3; ++i)
+    c.byte(0xf8, now += 20833);
+  assert(c.external);
+  double last = c.bpm();
+  c.byte(0xf8, now += 90000);
+  c.byte(0xf8, now += 6400);
+  c.byte(0xf8, now += 6400);
+  assert(c.external && c.bpm() == last);
+  c.byte(0xf8, now += 9600);
+  assert(c.bpm() == 300);
+  uint32_t valid = now;
+  for (int n = 1; n <= 5; ++n)
+    c.byte(0xf8, valid + n * 100000);
+  assert(!c.external && c.bpm() == 300);
+  for (double target : {30., 300.}) {
+    c.reset();
+    c.byte(0xf8, now);
+    for (int i = 0; i < 12; ++i) {
+      auto delta = uint32_t(2500000. / target + .5) + (i % 2 ? 1300 : -1300);
+      c.byte(0xf8, now += delta);
+      if (i >= 2)
+        assert(c.external && c.bpm() >= 30 && c.bpm() <= 300);
+    }
+  }
+  Engine e;
+  Queue<uint32_t, 16> pulses;
+  Timer timer;
+  timer.frequency = 1000000;
+  for (unsigned i = 0; i < 4; ++i)
+    pulses.push(i * 20833);
+  e.receive(pulses, pulses.end(), false, timer);
+  assert(e.clock.external);
+  for (unsigned i = 4; i < 20; ++i)
+    assert(pulses.push(i * 20833));
+  bool lost = !pulses.push(20 * 20833);
+  assert(lost);
+  e.receive(pulses, pulses.end(), lost, timer);
+  for (unsigned i = 21; i < 25; ++i) {
+    pulses.push(i * 20833);
+    e.receive(pulses, pulses.end(), false, timer);
+    assert(e.clock.external == (i == 24));
+  }
+}
+void scope_boundaries() {
+  Scope scope;
+  Column c;
+  c.ext = true;
+  c.bpm = 300;
+  c.hz = 120;
+  c.sample(0, 0);
+  c.sample(1, 4095);
+  for (int i = 0; i < 122; ++i) {
+    c.seq = i;
+    scope.push(c);
+  }
+  c.seq += 2;
+  c.sample(0, 4095);
+  scope.push(c);
+  Frame f = scope.render(), expected_header;
+  expected_header.text(0, 0, "32b EXT 300BPM 120Hz");
+  assert(std::memcmp(f.rows, expected_header.rows, 10 * 16) == 0);
+  for (int x = 8; x < 128; ++x)
+    for (int y = 10; y < 64; ++y) {
+      bool signal =
+          x != 126 && (y == 36 || y == 39 || (x == 127 && y >= 12 && y <= 36));
+      assert(bool(f.rows[y][x / 8] & (128 >> (x % 8))) == signal);
+    }
+}
+void gate_sequences() {
+  for (unsigned origin : {197000u, 1000001u, 4000000000u}) {
+    Engine e;
+    Fake io;
+    io.p.turn = -30;
+    io.p.gate[0] = io.p.gate[1] = true;
+    e.update(io, origin);
+    io.p.turn = 0;
+    e.update(io, origin + 12345);
+    io.p.gate[0] = false;
+    e.update(io, origin + 250000);
+    assert(io.codes[0] == 2730 && io.codes[1] == 2730);
+    e.update(io, origin + 500000);
+    assert(io.codes[0] == 0 && io.codes[1] == 4095);
+  }
+  Engine e;
+  Fake io;
+  io.p.gate[0] = true;
+  e.update(io, 0);
+  io.p.gate[0] = false;
+  e.update(io, 1000);
+  assert(io.codes[0] > 0 && io.codes[1] == 0);
+  io.p.knobs[2] = 1;
+  for (int ms = 2; ms < 1000; ++ms)
+    e.update(io, ms * 1000);
+  io.p.gate[1] = true;
+  e.update(io, 1000000);
+  io.p.knobs[2] = 0;
+  for (int ms = 1001; ms < 2000; ++ms)
+    e.update(io, ms * 1000);
+  io.p.gate[0] = true;
+  e.update(io, 2000000);
+  io.p.turn = -30;
+  e.update(io, 2125000);
+  assert(io.codes[0] == 1365 && io.codes[1] == 4095);
+  io.p.turn = 30;
+  e.update(io, 2250000);
+  assert(io.codes[0] == 2048 && io.codes[1] == 4095);
+  e.update(io, 3000000);
+  assert(io.codes[0] == 0 && io.codes[1] == 4095);
+  Controls controls;
+  double knobs[4] = {.51, .51, .51, .51};
+  auto initial = controls.sample(knobs, 0);
+  std::fill(knobs, knobs + 4, .495);
+  for (int i = 0; i < 300; ++i)
+    assert(controls.sample(knobs, 0).attack == initial.attack);
+}
+
 void trace(int depth, bool save) {
   Engine engine;
   Fake io;
@@ -156,6 +279,9 @@ void benchmark(int depth) {
 }
 } // namespace
 int main(int argc, char **argv) {
+  clock_boundaries();
+  scope_boundaries();
+  gate_sequences();
   envelope_tests();
   clock_tests();
   control_tests();
